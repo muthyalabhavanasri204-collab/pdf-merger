@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PDF Toolkit Pro</title>
+  <style>
+    body {
+      font-family: Arial;
+      background: #eef2f7;
+      display: flex;
+      justify-content: center;
+      padding: 30px;
+    }
+
+    .box {
+      width: 500px;
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+
+    h2 {
+      text-align: center;
+    }
+
+    input, button {
+      width: 100%;
+      margin: 10px 0;
+      padding: 10px;
+    }
+
+    button {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      cursor: pointer;
+      border-radius: 6px;
+    }
+
+    button:hover {
+      background: #45a049;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+
+    li {
+      display: flex;
+      justify-content: space-between;
+      background: #f4f4f4;
+      margin: 5px 0;
+      padding: 8px;
+      border-radius: 5px;
+    }
+
+    .small {
+      font-size: 12px;
+      color: gray;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="box">
+  <h2>📄 PDF Toolkit Pro</h2>
+
+  <input type="file" id="pdfFiles" multiple accept="application/pdf" />
+
+  <ul id="fileList"></ul>
+
+  <button onclick="mergePDFs()">🔀 Merge PDFs</button>
+
+  <input type="number" id="start" placeholder="Start Page (Split)" />
+  <input type="number" id="end" placeholder="End Page (Split)" />
+  <button onclick="splitPDF()">✂️ Split PDF (1st file)</button>
+
+  <input type="text" id="watermarkText" placeholder="Watermark Text" />
+  <button onclick="addWatermark()">🖊 Add Watermark</button>
+
+  <button onclick="compressPDF()">🗜 Compress PDF (Basic)</button>
+
+  <p class="small">Tip: Select multiple PDFs for merge OR single PDF for other tools</p>
+</div>
+
+<script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+
+<script>
+let selectedFiles = [];
+
+document.getElementById("pdfFiles").addEventListener("change", (e) => {
+  selectedFiles = Array.from(e.target.files);
+  renderList();
+});
+
+function renderList() {
+  const list = document.getElementById("fileList");
+  list.innerHTML = "";
+
+  selectedFiles.forEach((file, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `
+      ${file.name}
+      <span>
+        <button onclick="moveUp(${i})">⬆</button>
+        <button onclick="moveDown(${i})">⬇</button>
+      </span>
+    `;
+    list.appendChild(li);
+  });
+}
+
+function moveUp(i) {
+  if (i === 0) return;
+  [selectedFiles[i-1], selectedFiles[i]] = [selectedFiles[i], selectedFiles[i-1]];
+  renderList();
+}
+
+function moveDown(i) {
+  if (i === selectedFiles.length - 1) return;
+  [selectedFiles[i+1], selectedFiles[i]] = [selectedFiles[i], selectedFiles[i+1]];
+  renderList();
+}
+
+// ================= MERGE =================
+async function mergePDFs() {
+  if (selectedFiles.length < 2) return alert("Select at least 2 PDFs");
+
+  const { PDFDocument } = PDFLib;
+  const merged = await PDFDocument.create();
+
+  for (let file of selectedFiles) {
+    const pdf = await PDFDocument.load(await file.arrayBuffer());
+    const pages = await merged.copyPages(pdf, pdf.getPageIndices());
+    pages.forEach(p => merged.addPage(p));
+  }
+
+  download(await merged.save(), "merged.pdf");
+}
+
+// ================= SPLIT =================
+async function splitPDF() {
+  if (selectedFiles.length < 1) return alert("Select 1 PDF");
+
+  const { PDFDocument } = PDFLib;
+
+  let file = selectedFiles[0];
+  let start = parseInt(document.getElementById("start").value);
+  let end = parseInt(document.getElementById("end").value);
+
+  const pdf = await PDFDocument.load(await file.arrayBuffer());
+  const newPdf = await PDFDocument.create();
+
+  const pages = await newPdf.copyPages(
+    pdf,
+    Array.from({ length: end - start + 1 }, (_, i) => start + i - 1)
+  );
+
+  pages.forEach(p => newPdf.addPage(p));
+
+  download(await newPdf.save(), "split.pdf");
+}
+
+// ================= WATERMARK =================
+async function addWatermark() {
+  if (selectedFiles.length < 1) return alert("Select 1 PDF");
+
+  const { PDFDocument, rgb } = PDFLib;
+
+  let file = selectedFiles[0];
+  let text = document.getElementById("watermarkText").value || "WATERMARK";
+
+  const pdf = await PDFDocument.load(await file.arrayBuffer());
+  const pages = pdf.getPages();
+
+  pages.forEach(page => {
+    page.drawText(text, {
+      x: 150,
+      y: 300,
+      size: 40,
+      opacity: 0.3,
+      color: rgb(0.5, 0.5, 0.5),
+    });
+  });
+
+  download(await pdf.save(), "watermarked.pdf");
+}
+
+// ================= COMPRESS (basic) =================
+async function compressPDF() {
+  if (selectedFiles.length < 1) return alert("Select 1 PDF");
+
+  const { PDFDocument } = PDFLib;
+
+  let file = selectedFiles[0];
+  const pdf = await PDFDocument.load(await file.arrayBuffer());
+
+  const compressed = await PDFDocument.create();
+  const pages = await compressed.copyPages(pdf, pdf.getPageIndices());
+  pages.forEach(p => compressed.addPage(p));
+
+  download(await compressed.save({ useObjectStreams: true }), "compressed.pdf");
+}
+
+// ================= DOWNLOAD =================
+function download(bytes, name) {
+  const blob = new Blob([bytes], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+}
+</script>
+
+</body>
+</html>
